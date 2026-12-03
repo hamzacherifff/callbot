@@ -1,82 +1,56 @@
-# Call Bot
+# Callbot
 
-Watches Discord chat for Solana contract addresses (CAs), looks up the token on
-DexScreener, and posts a hype-style embed with the token's image and market cap.
+A small Discord bot that spots Solana token addresses in chat and replies with a summary card
+(name, symbol, logo, market cap) fetched from the public DexScreener API.
+
+*Informational only: the bot never trades, holds funds or gives financial advice.*
 
 ## How it works
 
-1. Someone pastes a Solana contract address in chat (no command needed).
-2. The bot detects it with a regex, queries the free DexScreener API.
-3. If a matching token/pair is found, it posts an embed with the coin's image
-   and market cap in big, bold text.
-4. If the string isn't a real token (false positive on the regex), it stays
-   silent — no error spam.
+1. A user pastes a Solana token address in a channel (no command needed).
+2. The bot detects it with a base58 regular expression (32 to 44 characters).
+3. It queries DexScreener and keeps the pair with the highest liquidity.
+4. If a token is found, it posts a Discord embed with the token's logo and market cap.
+   If the string is not a real token (regex false positive), it stays silent.
+
+**Stack**: Python, `discord.py`, `aiohttp` (async HTTP), `python-dotenv`, Docker.
 
 ## Setup
 
-### 1. Create the Discord bot application
-1. Go to https://discord.com/developers/applications -> "New Application"
-2. Go to the "Bot" tab -> "Add Bot"
-3. Under "Privileged Gateway Intents", turn ON **Message Content Intent**
-   (the bot can't read message text without this)
-4. Copy the bot token (Bot tab -> "Reset Token" if needed)
+### 1. Create the Discord application
+1. Open https://discord.com/developers/applications and create an application.
+2. In the **Bot** tab, add a bot and enable **Message Content Intent**
+   (required to read message text).
+3. Copy the bot token.
 
-### 2. Invite the bot to your server
-1. Go to "OAuth2" -> "URL Generator"
-2. Check scopes: `bot`
-3. Check permissions: `Send Messages`, `Embed Links`, `Read Message History`, `View Channels`
-4. Open the generated URL and add the bot to your server
+### 2. Invite the bot
+In **OAuth2 → URL Generator**, select the `bot` scope and the permissions
+`View Channels`, `Send Messages`, `Embed Links` and `Read Message History`,
+then open the generated URL.
 
-### 3. Install and run locally
+### 3. Run it
 ```bash
-cd callbot
 pip install -r requirements.txt
-cp .env.example .env
-# edit .env and paste in your bot token
+cp .env.example .env      # then paste the token into .env
 python bot.py
 ```
 
-### 4. Keep it running 24/7 (hosting)
-Running it on your own laptop only works while your laptop is on. For 24/7
-uptime, deploy it to a small always-on host. Common free/cheap options:
-- **Railway** (railway.app) — connect your GitHub repo, set the env var, done
-- **Render** (render.com) — similar, has a free tier for background workers
-- A cheap VPS (e.g. a $5/mo droplet) if you want full control
+Or with Docker:
+```bash
+docker build -t callbot .
+docker run --env-file .env callbot
+```
 
-Whichever you pick, you just need to set `DISCORD_BOT_TOKEN` (and optionally
-`CALL_CHANNEL_IDS`) as environment variables there instead of a local `.env` file.
+## Configuration
 
-## Customizing the look (the FOMO factor)
+| Variable | Required | Meaning |
+|---|---|---|
+| `DISCORD_BOT_TOKEN` | yes | Bot token from the Discord developer portal |
+| `CALL_CHANNEL_IDS` | no | Comma-separated channel IDs to listen to; blank means all channels |
 
-Everything about the embed lives in the `build_call_embed()` function in `bot.py`.
-Things you'll likely want to tweak:
-
-- **Color**: `discord.Color.from_rgb(0, 255, 120)` — try red/gold for more urgency,
-  or rotate colors randomly per call
-- **Title text**: currently `"🚨 NEW CALL: {name} ({symbol}) 🚨"` — make it louder,
-  add your server's branding/emoji
-- **Description**: currently just market cap — you could add a call-to-action line,
-  a countdown, or a "first 10 people to react get X" mechanic
-- **Add a ping**: have it `@here` or ping a "Call Alerts" role when it posts, so
-  people get notified instantly
-- **Add reactions**: auto-react with 🚀 or 🔥 right after sending, so the embed
-  looks "hot" the moment it lands
-- **Restrict who can trigger it**: right now anyone who pastes a CA triggers a
-  call. If you only want yourself/mods to be able to do it, we can gate it
-  behind a role check or switch to a `/call` command instead of open chat
-  detection.
-
-## Limiting it to specific channels
-
-Set `CALL_CHANNEL_IDS` in `.env` to a comma-separated list of channel IDs
-(right-click a channel in Discord with Developer Mode on -> Copy Channel ID)
-if you only want this behavior in one "calls" channel instead of your whole server.
+The embed layout lives in `build_call_embed()` in `bot.py`.
 
 ## Notes
 
-- DexScreener's public API is free and requires no API key, but it's a simple
-  9-endpoint API — no historical data, no guaranteed high rate limits. Fine for
-  this use case, just don't hammer it with huge volume.
-- Market cap numbers come directly from DexScreener's calculation, which uses
-  circulating supply where available. For very new/illiquid pump.fun tokens,
-  numbers can be noisy in the first few minutes after launch.
+- DexScreener's public API is free and needs no key, but has rate limits: fine for chat-scale use.
+- Market caps come from DexScreener and can be noisy for very new or illiquid tokens.
